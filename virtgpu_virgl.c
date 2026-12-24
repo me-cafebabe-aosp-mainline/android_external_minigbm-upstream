@@ -740,6 +740,38 @@ static int virgl_get_caps(struct driver *drv, struct virgl_priv *priv)
 	return ret;
 }
 
+static void virgl_init_context(struct driver *drv)
+{
+	struct virgl_priv *priv = (struct virgl_priv *)drv->priv;
+	struct drm_virtgpu_context_init init = { 0 };
+	struct drm_virtgpu_context_set_param ctx_set_param = { 0 };
+	uint64_t capsets;
+	int ret;
+
+	if (!params[param_context_init].value || priv->caps_is_gfxstream)
+		return;
+
+	capsets = params[param_supported_capset_ids].value;
+	if (capsets & (1ULL << VIRTIO_GPU_CAPSET_VIRGL2)) {
+		ctx_set_param.value = VIRTIO_GPU_CAPSET_VIRGL2;
+	} else if (capsets & (1ULL << VIRTIO_GPU_CAPSET_VIRGL)) {
+		ctx_set_param.value = VIRTIO_GPU_CAPSET_VIRGL;
+	} else {
+		return;
+	}
+
+	ctx_set_param.param = VIRTGPU_CONTEXT_PARAM_CAPSET_ID;
+	init.ctx_set_params = (uint64_t)(uintptr_t)&ctx_set_param;
+	init.num_params = 1;
+
+	ret = drmIoctl(drv->fd, DRM_IOCTL_VIRTGPU_CONTEXT_INIT, &init);
+	/*
+	 * EEXIST happens when another caller on the same DRM fd already initialized a context.
+	 */
+	if (ret && errno != EEXIST)
+		drv_loge("DRM_IOCTL_VIRTGPU_CONTEXT_INIT failed with %s\n", strerror(errno));
+}
+
 static void virgl_init_params_and_caps(struct driver *drv)
 {
 	struct virgl_priv *priv = (struct virgl_priv *)drv->priv;
@@ -773,6 +805,7 @@ static int virgl_init(struct driver *drv)
 	virgl_init_params_and_caps(drv);
 
 	if (params[param_3d].value) {
+		virgl_init_context(drv);
 		/* This doesn't mean host can scanout everything, it just means host
 		 * hypervisor can show it. */
 		virgl_add_combinations(drv, render_target_formats,
