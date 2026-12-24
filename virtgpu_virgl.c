@@ -746,16 +746,12 @@ static void virgl_init_params_and_caps(struct driver *drv)
 	if (params[param_3d].value) {
 		virgl_get_caps(drv, priv);
 
-		// We use two criteria to determine whether host minigbm is used on the host for
-		// swapchain allocations.
-		//
-		// (1) Host minigbm is only available via virglrenderer, and only virglrenderer
-		//     advertises capabilities.
-		// (2) Only host minigbm doesn't emulate YUV formats.  Checking this is a bit of a
-		//     proxy, but it works.
-		priv->host_gbm_enabled =
-		    priv->caps.max_version > 0 &&
-		    virgl_supports_combination_natively(drv, DRM_FORMAT_NV12, BO_USE_TEXTURE);
+		// Upstream QEMU virglrenderer advertises VIRGL_FORMAT_NV12 in caps without
+		// ChromeOS host minigbm (ENABLE_MINIGBM_ALLOCATION). Treating NV12 capability as a
+		// proxy for host minigbm causes virgl_bo_flush()/virgl_bo_invalidate() to pass
+		// stride in xfer.level (which upstream virglrenderer rejects because
+		// level > last_level) and disables NV21/YVU420_ANDROID emulation.
+		priv->host_gbm_enabled = 0;
 	}
 }
 
